@@ -5,6 +5,7 @@ import crypto.sha256
 import encoding.base64
 import x.json2
 import time
+import crypto.ecdsa
 
 pub struct JwtHeader {
 pub mut:
@@ -26,6 +27,19 @@ pub fn encode(header JwtHeader, payload map[string]json2.Any, key string) !strin
 	match header.alg {
 		'HS256' {
 			signature = hmac.new(key.bytes(), signing_input.bytes(), sha256.sum, sha256.block_size)
+		}
+		'EdDSA' {
+			pbkey, pvkey := ecdsa.generate_key()!
+			defer {
+				pbkey.free()
+				pvkey.free()
+			}
+
+			message_tobe_signed := signing_input.bytes()
+			signature = pvkey.sign(message_tobe_signed)!
+
+			// verified := pbkey.verify(message_tobe_signed, signature)!
+			// dump(verified)
 		}
 		'none' {
 			// No signature
@@ -76,7 +90,8 @@ pub fn decode(token string, verification_key string, options VerifyOptions) !Dec
 		signing_input := '${parts[0]}.${parts[1]}'
 		match alg_str {
 			'HS256' {
-				signature_mirror := hmac.new(verification_key.bytes(), signing_input.bytes(), sha256.sum, sha256.block_size)
+				signature_mirror := hmac.new(verification_key.bytes(), signing_input.bytes(),
+					sha256.sum, sha256.block_size)
 				signature_from_token := base64.url_decode(parts[2])
 				if !hmac.equal(signature_from_token, signature_mirror) {
 					return error('Signature validation failed')
