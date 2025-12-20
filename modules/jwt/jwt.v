@@ -29,17 +29,15 @@ pub fn encode(header JwtHeader, payload map[string]json2.Any, key string) !strin
 			signature = hmac.new(key.bytes(), signing_input.bytes(), sha256.sum, sha256.block_size)
 		}
 		'EdDSA' {
-			pbkey, pvkey := ecdsa.generate_key()!
+			mut pvkey := ecdsa.privkey_from_string(key) or {
+				return error('Invalid private key for EdDSA: ${err}')
+			}
 			defer {
-				pbkey.free()
 				pvkey.free()
 			}
 
 			message_tobe_signed := signing_input.bytes()
 			signature = pvkey.sign(message_tobe_signed)!
-
-			// verified := pbkey.verify(message_tobe_signed, signature)!
-			// dump(verified)
 		}
 		'none' {
 			// No signature
@@ -94,6 +92,17 @@ pub fn decode(token string, verification_key string, options VerifyOptions) !Dec
 					sha256.sum, sha256.block_size)
 				signature_from_token := base64.url_decode(parts[2])
 				if !hmac.equal(signature_from_token, signature_mirror) {
+					return error('Signature validation failed')
+				}
+			}
+			'EdDSA' {
+				signature_from_token := base64.url_decode(parts[2])
+				mut pub_key := ecdsa.pubkey_from_string(verification_key) or {
+					return error('Invalid public key: ${err}')
+				}
+				defer { pub_key.free() }
+
+				if !pub_key.verify(signing_input.bytes(), signature_from_token) or { false } {
 					return error('Signature validation failed')
 				}
 			}
